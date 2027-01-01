@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3Dミニ・ティーチペンダント模擬アプリ（課題3専用版）</title>
+  <style>
+    /* =====================================================================
+       全体デザイン（FANUC風イエローフレーム＆ダークグレー産業用パネル）
+       外部ライブラリ・外部フォント不使用（完全オフライン動作）
+    ===================================================================== */
+    :root {
+      --bg-dark: #14181e;
+      --frame-yellow: #f4c41c;
+      --frame-yellow-dark: #c49806;
+      --panel-gray: #2b313a;
+      --panel-light: #38404d;
+      --screen-bg: #0e131b;
+      --text-main: #f3f4f6;
+      --text-muted: #cbd5e1;
+      --accent-green: #22c55e;
+      --accent-red: #ef4444;
+      --accent-blue: #38bdf8;
+      --accent-orange: #ff8c00;
+      --accent-cyan: #00d0ff;
+      --accent-amber: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 12px;
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", "Yu Gothic", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #27303b 0%, #111419 100%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pendant-shell {
+      width: 100%;
+      max-width: 1240px;
+      background: linear-gradient(145deg, var(--frame-yellow), #e4b10e);
+      border: 4px solid var(--frame-yellow-dark);
+      border-radius: 22px;
+      padding: 14px;
+      box-shadow:
+        0 22px 50px rgba(0, 0, 0, 0.58),
+        inset 0 2px 4px rgba(255, 255, 255, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* ヘッダー */
+    .pendant-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #1d222a;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: 2px solid #101318;
+    }
+
+    .brand-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      background: var(--frame-yellow);
+      color: #16181d;
+      font-weight: 900;
+      font-size: 0.76rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.06em;
+    }
+
+    .brand-title {
+      font-size: 0.98rem;
+      font-weight: 800;
+      margin: 0;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #303946;
+      border: 1px solid #4b5563;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #9ca3af;
+    }
+
+    .status-dot.ready {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    .status-dot.run {
+      background: var(--accent-cyan);
+      box-shadow: 0 0 10px var(--accent-cyan);
+    }
+
+    .status-dot.estop {
+      background: var(--accent-red);
+      box-shadow: 0 0 10px var(--accent-red);
+      animation: blink 0.55s infinite alternate;
+    }
+
+    @keyframes blink {
+      from { opacity: 1; }
+      to { opacity: 0.3; }
+    }
+
+    .hdr-btn {
+      background: #374151;
+      color: #fff;
+      border: 1px solid #6b7280;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .hdr-btn:hover { background: #4b5563; }
+
+    /* メイン2カラム */
+    .pendant-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.42fr) minmax(350px, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 960px) {
+      .pendant-body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* 左側：3D Canvas */
+    .screen-frame {
+      background: var(--panel-gray);
+      border-radius: 14px;
+      padding: 10px;
+      border: 2px solid #1c2128;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      min-height: 320px;
+      background: var(--screen-bg);
+      border-radius: 10px;
+      border: 2px solid #090c12;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.75);
+    }
+
+    .canvas-wrap:active { cursor: grabbing; }
+
+    canvas#robotCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(12, 18, 28, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      line-height: 1.45;
+      pointer-events: none;
+    }
+
+    .hud-row { display: flex; gap: 10px; }
+    .c-x { color: #f87171; font-weight: 700; }
+    .c-y { color: #4ade80; font-weight: 700; }
+    .c-z { color: #60a5fa; font-weight: 700; }
+
+    .drag-hint {
+      position: absolute;
+      bottom: 8px;
+      right: 10px;
+      background: rgba(12, 18, 28, 0.75);
+      color: #cbd5e1;
+      font-size: 0.7rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .estop-banner {
+      position: absolute;
+      inset: 0;
+      background: rgba(185, 28, 28, 0.28);
+      border: 4px solid var(--accent-red);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .estop-banner.active {
+      display: flex;
+      animation: estopPulse 0.75s infinite alternate;
+    }
+    @keyframes estopPulse {
+      from { background: rgba(185, 28, 28, 0.2); }
+      to { background: rgba(220, 38, 38, 0.44); }
+    }
+    .estop-label {
+      background: rgba(127, 29, 29, 0.95);
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 10px;
+      border: 2px solid #fca5a5;
+      font-weight: 900;
+      font-size: 1.05rem;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    }
+
+    .screen-info {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .msg-box {
+      background: #19202a;
+      border: 1px solid #3c4654;
+      border-left: 4px solid var(--accent-blue);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      color: #e2e8f0;
+    }
+    .msg-box.warn {
+      border-left-color: var(--accent-amber);
+      background: #2b2416;
+      color: #fde68a;
+    }
+    .msg-box.error {
+      border-left-color: var(--accent-red);
+      background: #30171a;
+      color: #fecaca;
+    }
+
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #19202a;
+      border: 1px solid #3c4654;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.74rem;
+    }
+
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 700;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 4px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* 右側：操作パネル */
+    .control-panel {
+      background: var(--panel-gray);
+      border-radius: 14px;
+      padding: 11px;
+      border: 2px solid #1c2128;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .panel-section {
+      background: var(--panel-light);
+      border: 1px solid #525d6d;
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .section-title {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .key-hint {
+      font-size: 0.66rem;
+      color: #cbd5e1;
+      background: #232932;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    button.op-btn {
+      border: 2px solid #1a1f26;
+      border-radius: 8px;
+      font-weight: 800;
+      cursor: pointer;
+      color: #fff;
+      background: linear-gradient(180deg, #525d6e, #39414e);
+      box-shadow: 0 3px 0 #1a1f26;
+      transition: transform 0.07s, box-shadow 0.07s, filter 0.1s;
+      padding: 8px 6px;
+      font-size: 0.8rem;
+    }
+    button.op-btn:hover:not(:disabled) { filter: brightness(1.08); }
+    button.op-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #1a1f26;
+    }
+
+    /* 安全スイッチ */
+    .safety-row {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 8px;
+    }
+
+    .deadman-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 10px 6px !important;
+      background: linear-gradient(180deg, #4b5563, #374151) !important;
+    }
+    .deadman-btn.engaged {
+      background: linear-gradient(180deg, #22c55e, #15803d) !important;
+      border-color: #bbf7d0 !important;
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.65), 0 1px 0 #14532d !important;
+      transform: translateY(2px);
+    }
+    .deadman-lamp {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #6b7280;
+      border: 2px solid #1f2937;
+    }
+    .deadman-btn.engaged .deadman-lamp {
+      background: #dcfce7;
+      box-shadow: 0 0 8px #ffffff;
+    }
+
+    .estop-col { display: flex; flex-direction: column; gap: 5px; }
+    .btn-estop {
+      background: linear-gradient(180deg, #ef4444, #b91c1c) !important;
+      border-color: #7f1d1d !important;
+    }
+    .btn-reset {
+      background: linear-gradient(180deg, #3b82f6, #1d4ed8) !important;
+      font-size: 0.76rem !important;
+      padding: 6px !important;
+    }
+
+    .safe-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.74rem;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+
+    /* 再生コントロール */
+    .run-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .btn-run { background: linear-gradient(180deg, #10b981, #047857) !important; }
+    .btn-step { background: linear-gradient(180deg, #38bdf8, #0284c7) !important; color: #082f49 !important; }
+    .btn-hold { background: linear-gradient(180deg, #f59e0b, #b45309) !important; color: #1f2937 !important; }
+    .btn-clear {
+      background: linear-gradient(180deg, #64748b, #475569) !important;
+      font-size: 0.74rem !important;
+      padding: 5px 9px !important;
+    }
+
+    .speed-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .speed-btn.selected {
+      background: linear-gradient(180deg, #38bdf8, #0284c7) !important;
+      color: #082f49 !important;
+      border-color: #e0f2fe !important;
+    }
+
+    /* 全9ステップ プログラム表 */
+    .program-wrap {
+      background: #141921;
+      border: 2px solid #10141a;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+
+    table.prog-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+    }
+
+    table.prog-table th {
+      background: #232a35;
+      color: #cbd5e1;
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid #3c4654;
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+
+    table.prog-table td {
+      padding: 5px 8px;
+      border-bottom: 1px solid #222933;
+      color: #e2e8f0;
+      white-space: nowrap;
+    }
+
+    table.prog-table tr {
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    table.prog-table tbody tr:hover {
+      background: rgba(56, 189, 248, 0.1);
+    }
+    table.prog-table tbody tr.active-step {
+      background: rgba(244, 196, 28, 0.24);
+      outline: 1px solid #facc15;
+    }
+
+    .badge-j {
+      background: rgba(255, 140, 0, 0.2);
+      color: #ffb347;
+      border: 1px solid #ff8c00;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 800;
+    }
+    .badge-l {
+      background: rgba(0, 208, 255, 0.18);
+      color: #7ee7ff;
+      border: 1px solid #00d0ff;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 800;
+    }
+    .badge-fine {
+      color: #e2e8f0;
+      font-weight: 700;
+    }
+    .badge-cnt {
+      color: #f472b6;
+      font-weight: 800;
+    }
+
+    .same-note {
+      font-size: 0.72rem;
+      color: #fef08a;
+      background: rgba(250, 204, 21, 0.1);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 6px;
+      padding: 5px 8px;
+      line-height: 1.4;
+    }
+
+    .pendant-footer {
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: rgba(20, 24, 30, 0.78);
+    }
+  </style>
+</head>
+<body>
+  <main class="pendant-shell" aria-label="3Dミニ・ティーチペンダント模擬アプリ（課題3専用版）">
+    <!-- ヘッダー -->
+    <header class="pendant-header">
+      <div class="brand-area">
+        <span class="brand-badge">KADAI-3</span>
+        <h1 class="brand-title">3Dミニ・ティーチペンダント模擬アプリ（課題3：全9ステップ）</h1>
+      </div>
+      <div class="header-controls">
+        <span class="status-pill">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">待機中</span>
+        </span>
+        <button type="button" class="hdr-btn" id="resetViewBtn">視点リセット</button>
+        <button type="button" class="hdr-btn" id="muteBtn" aria-pressed="false">🔊 音ON</button>
+      </div>
+    </header>
+
+    <div class="pendant-body">
+      <!-- 左側：疑似3Dビュー -->
+      <section class="screen-frame" aria-label="課題3 3Dロボットモニタ">
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="robotCanvas"></canvas>
+
+          <div class="hud-overlay">
+            <div class="hud-row">
+              <span class="c-x">X: <span id="hudX">0.0</span></span>
+              <span class="c-y">Y: <span id="hudY">0.0</span></span>
+              <span class="c-z">Z: <span id="hudZ">0.0</span></span>
+            </div>
+            <div class="hud-row" style="color:#cbd5e1;">
+              <span>J1: <span id="hudJ1">0</span>°</span>
+              <span>J2: <span id="hudJ2">0</span>°</span>
+              <span>J3: <span id="hudJ3">0</span>°</span>
+            </div>
+            <div style="color:#fde047;">
+              実行ステップ: <span id="hudStep">-</span> / 9（<span id="hudTerm">待機</span>）
+            </div>
+          </div>
+
+          <div class="drag-hint">ドラッグで視点回転（右手の法則：赤X・緑Y・青Z）</div>
+
+          <div class="estop-banner" id="estopBanner" aria-live="assertive">
+            <div class="estop-label">⚠ 非常停止中（E-STOP）<br />「リセット」を押してください</div>
+          </div>
+        </div>
+
+        <div class="screen-info">
+          <div class="msg-box" id="messageBox" role="status" aria-live="polite">
+            「▶ 連続再生」で課題3の全9ステップを自動実行します（ドラッグで3D視点を回せます）。
+          </div>
+          <div class="legend-bar">
+            <div class="legend-items">
+              <span class="legend-item"><span class="swatch" style="background:#ff8c00;"></span>カクジク（J）</span>
+              <span class="legend-item"><span class="swatch" style="background:#00d0ff;"></span>チョクセン（L）</span>
+              <span class="legend-item"><span class="swatch" style="background:#f472b6;"></span>ナメラカ100通過</span>
+            </div>
+            <button type="button" class="op-btn btn-clear" id="clearTrailBtn">軌跡クリア</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右側：操作パネル＋プログラム表 -->
+      <aside class="control-panel" aria-label="ティーチペンダント操作パネル">
+        <!-- 安全スイッチ -->
+        <section class="panel-section">
+          <div class="section-title">
+            <span>安全スイッチ</span>
+            <label class="safe-toggle">
+              <input type="checkbox" id="safetyModeChk" />
+              デッドマン必須モード
+            </label>
+          </div>
+          <div class="safety-row">
+            <button type="button" class="op-btn deadman-btn" id="deadmanBtn">
+              <span class="deadman-lamp"></span>
+              <span id="deadmanLabel">デッドマンスイッチ OFF</span>
+              <span style="font-size:0.64rem;font-weight:600;opacity:0.9;">（長押し / Spaceキー）</span>
+            </button>
+            <div class="estop-col">
+              <button type="button" class="op-btn btn-estop" id="estopBtn">非常停止 (E)</button>
+              <button type="button" class="op-btn btn-reset" id="resetBtn">リセット</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 再生・ステップ操作 -->
+        <section class="panel-section">
+          <div class="section-title">
+            <span>プログラム実行操作</span>
+            <span class="key-hint">課題3 プリセット</span>
+          </div>
+          <div class="run-grid">
+            <button type="button" class="op-btn btn-run" id="runBtn">▶ 連続再生</button>
+            <button type="button" class="op-btn btn-step" id="stepBtn">⏭ ステップ送り</button>
+            <button type="button" class="op-btn btn-hold" id="pauseBtn">⏸ 一時停止</button>
+            <button type="button" class="op-btn" id="rewindBtn">↺ 最初へ戻す</button>
+          </div>
+        </section>
+
+        <!-- オーバーライド速度 -->
+        <section class="panel-section">
+          <div class="section-title">
+            <span>オーバーライド（全体速度%）</span>
+            <span id="speedReadout" class="key-hint">100%</span>
+          </div>
+          <div class="speed-row">
+            <button type="button" class="op-btn speed-btn" data-speed="25">25%</button>
+            <button type="button" class="op-btn speed-btn" data-speed="50">50%</button>
+            <button type="button" class="op-btn speed-btn selected" data-speed="100">100%</button>
+            <button type="button" class="op-btn speed-btn" data-speed="150">150%</button>
+          </div>
+        </section>
+
+        <!-- 全9ステップ プログラム表 -->
+        <section class="panel-section">
+          <div class="section-title">
+            <span>課題3 プログラム（全9ステップ）</span>
+            <span class="key-hint">行クリックで実行</span>
+          </div>
+          <div class="program-wrap">
+            <table class="prog-table" aria-label="課題3プログラム表">
+              <thead>
+                <tr>
+                  <th>ステップ</th>
+                  <th>動作</th>
+                  <th>位置</th>
+                  <th>速度</th>
+                  <th>終端条件</th>
+                </tr>
+              </thead>
+              <tbody id="progTbody"></tbody>
+            </table>
+          </div>
+          <div class="same-note">
+            ※ 同一位置の指定：<strong>①＝⑨（イチ[1]）</strong>、<strong>②＝⑧（イチ[2]）</strong>、<strong>③＝⑦（イチ[3]）</strong><br />
+            ※ 移動順序：<strong>① → ② → ③ → ⑤ → ⑥ → ④ → ⑦ → ⑧ → ⑨</strong>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="pendant-footer">
+      Made by AI with pon
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =====================================================================
+         1. Web Audio API 効果音エンジン（外部ファイル不使用）
+      ===================================================================== */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+          this.alarmTimer = null;
+        }
+        ensureCtx() {
+          if (this.muted) return null;
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            this.ctx = new AC();
+          }
+          if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+          return this.ctx;
+        }
+        setMuted(m) {
+          this.muted = m;
+          if (m) this.stopAlarm();
+        }
+        beep(freq = 860, dur = 0.05, vol = 0.07) {
+          const ctx = this.ensureCtx();
+          if (!ctx) return;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(freq, ctx.currentTime);
+          gain.gain.setValueAtTime(vol, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + dur);
+        }
+        startAlarm() {
+          this.stopAlarm();
+          const pulse = () => this.beep(520, 0.16, 0.11);
+          pulse();
+          this.alarmTimer = window.setInterval(pulse, 430);
+        }
+        stopAlarm() {
+          if (this.alarmTimer !== null) {
+            clearInterval(this.alarmTimer);
+            this.alarmTimer = null;
+          }
+        }
+      }
+      const sound = new SoundEngine();
+
+      /* =====================================================================
+         2. 3自由度ロボットパラメータ＆逆運動学（3-DOF IK）
+            右手の法則: X(前), Y(左), Z(上)
+      ===================================================================== */
+      const BASE_H = 80;
+      const L2 = 140;
+      const L3 = 125;
+      const MAX_R = L2 + L3 - 8;
+      const MIN_R = Math.abs(L2 - L3) + 20;
+
+      function solveIK3D(x, y, z) {
+        let tx = x;
+        let ty = y;
+        let tz = Math.max(10, Math.min(BASE_H + MAX_R, z));
+
+        let rHoriz = Math.hypot(tx, ty);
+        if (rHoriz < 30) {
+          const s = 30 / Math.max(0.001, rHoriz);
+          tx *= s; ty *= s; rHoriz = 30;
+        }
+        const j1 = Math.atan2(ty, tx);
+
+        let dz = tz - BASE_H;
+        let dist = Math.hypot(rHoriz, dz);
+        if (dist > MAX_R) {
+          const s = MAX_R / dist;
+          rHoriz *= s; dz *= s;
+        } else if (dist < MIN_R) {
+          const s = MIN_R / dist;
+          rHoriz *= s; dz *= s;
+        }
+
+        const finalX = rHoriz * Math.cos(j1);
+        const finalY = rHoriz * Math.sin(j1);
+        const finalZ = Math.max(10, BASE_H + dz);
+
+        const r2 = rHoriz * rHoriz + dz * dz;
+        let cosQ3 = (r2 - L2 * L2 - L3 * L3) / (2 * L2 * L3);
+        cosQ3 = Math.max(-1, Math.min(1, cosQ3));
+        const j3 = -Math.acos(cosQ3);
+        const k1 = L2 + L3 * Math.cos(j3);
+        const k2 = L3 * Math.sin(j3);
+        const j2 = Math.atan2(dz, rHoriz) - Math.atan2(k2, k1);
+
+        return { x: finalX, y: finalY, z: finalZ, j1, j2, j3 };
+      }
+
+      function forwardKinematics(j1, j2, j3) {
+        const c1 = Math.cos(j1);
+        const s1 = Math.sin(j1);
+        const shoulder = { x: 0, y: 0, z: BASE_H };
+        const r2 = L2 * Math.cos(j2);
+        const z2 = BASE_H + L2 * Math.sin(j2);
+        const elbow = { x: r2 * c1, y: r2 * s1, z: z2 };
+        const r3 = r2 + L3 * Math.cos(j2 + j3);
+        const z3 = z2 + L3 * Math.sin(j2 + j3);
+        const tcp = { x: r3 * c1, y: r3 * s1, z: z3 };
+        return { shoulder, elbow, tcp };
+      }
+
+      /* =====================================================================
+         3. 課題3の座標（イチ[1]〜イチ[6]）と全9ステップ定義
+            移動順序: ① → ② → ③ → ⑤ → ⑥ → ④ → ⑦ → ⑧ → ⑨
+      ===================================================================== */
+      const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
+
+      const POS_DEF = {
+        1: { x: 130, y: -80, z: 170, label: "イチ[1]" }, // ① / ⑨（アプローチ開始・原点）
+        2: { x: 110, y: -50, z: 105, label: "イチ[2]" }, // ② / ⑧（中継点・ナメラカ100）
+        3: { x: 110, y: -50, z: 55,  label: "イチ[3]" }, // ③ / ⑦（ワーク奥左）
+        4: { x: 190, y: -50, z: 55,  label: "イチ[4]" }, // ⑥（ワーク手前右）
+        5: { x: 190, y: 50,  z: 55,  label: "イチ[5]" }, // ④（ワーク手前左）
+        6: { x: 110, y: 50,  z: 55,  label: "イチ[6]" }  // ⑤（ワーク奥右）
+      };
+
+      const POS_IK = {};
+      Object.keys(POS_DEF).forEach((k) => {
+        const d = POS_DEF[k];
+        POS_IK[k] = { ...d, ...solveIK3D(d.x, d.y, d.z) };
+      });
+
+      const PROGRAM = [
+        { step: "①", mode: "J", pos: 1, speedText: "20%",       speedFactor: 0.45, term: "FINE",   termLabel: "イチギメ",     note: "①=⑨" },
+        { step: "②", mode: "J", pos: 2, speedText: "70%",       speedFactor: 1.0,  term: "CNT100", termLabel: "ナメラカ 100", note: "②=⑧" },
+        { step: "③", mode: "J", pos: 3, speedText: "30%",       speedFactor: 0.65, term: "FINE",   termLabel: "イチギメ",     note: "③=⑦" },
+        { step: "④", mode: "L", pos: 5, speedText: "100mm/sec", speedFactor: 0.8,  term: "FINE",   termLabel: "イチギメ",     note: "⑤位置" },
+        { step: "⑤", mode: "L", pos: 6, speedText: "100mm/sec", speedFactor: 0.8,  term: "FINE",   termLabel: "イチギメ",     note: "⑥位置" },
+        { step: "⑥", mode: "L", pos: 4, speedText: "100mm/sec", speedFactor: 0.8,  term: "FINE",   termLabel: "イチギメ",     note: "④位置" },
+        { step: "⑦", mode: "L", pos: 3, speedText: "100mm/sec", speedFactor: 0.8,  term: "FINE",   termLabel: "イチギメ",     note: "⑦=③" },
+        { step: "⑧", mode: "J", pos: 2, speedText: "30%",       speedFactor: 0.65, term: "CNT100", termLabel: "ナメラカ 100", note: "⑧=②" },
+        { step: "⑨", mode: "J", pos: 1, speedText: "70%",       speedFactor: 1.0,  term: "FINE",   termLabel: "イチギメ",     note: "⑨=①" }
+      ];
+
+      /* =====================================================================
+         4. アプリ状態
+      ===================================================================== */
+      const startP = POS_IK[1];
+      const state = {
+        x: startP.x, y: startP.y, z: startP.z,
+        j1: startP.j1, j2: startP.j2, j3: startP.j3,
+        // 実行制御
+        isRunning: false,
+        stepOnly: false,
+        currentStepIdx: 0, // 0〜8（PROGRAMの添字）
+        segFrom: { ...startP },
+        segT: 0,
+        dwellTimer: 0,     // イチギメ時の短い一時停止
+        // 軌跡セグメント [{mode, cnt, pts:[{x,y,z}]}]
+        trailSegs: [],
+        activeTrail: null,
+        // 安全・UI
+        deadman: false,
+        requireDeadman: false,
+        eStop: false,
+        overridePct: 100,
+        // 疑似3Dカメラ
+        camYaw: -0.62,
+        camPitch: 0.46,
+        lastTime: performance.now()
+      };
+
+      /* =====================================================================
+         5. DOM参照 & プログラム表の構築
+      ===================================================================== */
+      const canvasWrap = document.getElementById("canvasWrap");
+      const canvas = document.getElementById("robotCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const statusDot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      const estopBanner = document.getElementById("estopBanner");
+      const messageBox = document.getElementById("messageBox");
+      const deadmanBtn = document.getElementById("deadmanBtn");
+      const deadmanLabel = document.getElementById("deadmanLabel");
+      const safetyModeChk = document.getElementById("safetyModeChk");
+      const hudX = document.getElementById("hudX");
+      const hudY = document.getElementById("hudY");
+      const hudZ = document.getElementById("hudZ");
+      const hudJ1 = document.getElementById("hudJ1");
+      const hudJ2 = document.getElementById("hudJ2");
+      const hudJ3 = document.getElementById("hudJ3");
+      const hudStep = document.getElementById("hudStep");
+      const hudTerm = document.getElementById("hudTerm");
+      const speedReadout = document.getElementById("speedReadout");
+      const progTbody = document.getElementById("progTbody");
+
+      PROGRAM.forEach((cmd, idx) => {
+        const tr = document.createElement("tr");
+        tr.dataset.idx = String(idx);
+        const modeBadge = cmd.mode === "J"
+          ? `<span class="badge-j">カクジク</span>`
+          : `<span class="badge-l">チョクセン</span>`;
+        const termBadge = cmd.term === "CNT100"
+          ? `<span class="badge-cnt">${cmd.termLabel}</span>`
+          : `<span class="badge-fine">${cmd.termLabel}</span>`;
+        tr.innerHTML = `
+          <td><strong>${cmd.step}</strong></td>
+          <td>${modeBadge}</td>
+          <td>イチ[${cmd.pos}] <span style="color:#fde047;font-size:0.68rem;">${cmd.note}</span></td>
+          <td>${cmd.speedText}</td>
+          <td>${termBadge}</td>
+        `;
+        tr.addEventListener("click", () => {
+          if (!canExecute()) return;
+          beginStep(idx, true);
+          state.isRunning = true;
+          state.stepOnly = true;
+          sound.beep(900, 0.05);
+        });
+        progTbody.appendChild(tr);
+      });
+
+      function showMsg(text, kind = "info") {
+        messageBox.textContent = text;
+        messageBox.className = "msg-box" + (kind === "warn" ? " warn" : kind === "error" ? " error" : "");
+      }
+
+      function rad2deg(r) {
+        return Math.round((r * 180) / Math.PI);
+      }
+
+      function updateUI() {
+        deadmanBtn.classList.toggle("engaged", state.deadman && !state.eStop);
+        deadmanLabel.textContent = state.deadman && !state.eStop ? "デッドマンスイッチ ON" : "デッドマンスイッチ OFF";
+        estopBanner.classList.toggle("active", state.eStop);
+
+        hudX.textContent = state.x.toFixed(1);
+        hudY.textContent = state.y.toFixed(1);
+        hudZ.textContent = state.z.toFixed(1);
+        hudJ1.textContent = rad2deg(state.j1);
+        hudJ2.textContent = rad2deg(state.j2);
+        hudJ3.textContent = rad2deg(state.j3);
+
+        const cur = PROGRAM[state.currentStepIdx];
+        hudStep.textContent = cur ? cur.step : "-";
+        hudTerm.textContent = cur ? cur.termLabel : "待機";
+        speedReadout.textContent = `${state.overridePct}%`;
+
+        document.querySelectorAll(".speed-btn").forEach((b) => {
+          b.classList.toggle("selected", Number(b.dataset.speed) === state.overridePct);
+        });
+
+        progTbody.querySelectorAll("tr").forEach((tr, i) => {
+          tr.classList.toggle("active-step", i === state.currentStepIdx);
+        });
+
+        statusDot.className = "status-dot";
+        if (state.eStop) {
+          statusDot.classList.add("estop");
+          statusText.textContent = "非常停止";
+        } else if (state.isRunning) {
+          statusDot.classList.add("run");
+          statusText.textContent = `実行中: ステップ${cur.step}`;
+        } else if (state.deadman) {
+          statusDot.classList.add("ready");
+          statusText.textContent = "デッドマンON";
+        } else {
+          statusText.textContent = "待機中";
+        }
+      }
+
+      /* =====================================================================
+         6. 実行・補間ロジック（イチギメ / ナメラカ100 通過補間）
+      ===================================================================== */
+      function canExecute() {
+        if (state.eStop) {
+          sound.beep(320, 0.1);
+          showMsg("非常停止中です。「リセット」で解除してください。", "error");
+          return false;
+        }
+        if (state.requireDeadman && !state.deadman) {
+          sound.beep(380, 0.1);
+          showMsg("デッドマン必須モードです。Spaceキーまたはスイッチを押しながら操作してください。", "warn");
+          return false;
+        }
+        return true;
+      }
+
+      function beginStep(idx, clearBefore = false) {
+        state.currentStepIdx = idx;
+        state.segT = 0;
+        state.dwellTimer = 0;
+        state.segFrom = {
+          x: state.x, y: state.y, z: state.z,
+          j1: state.j1, j2: state.j2, j3: state.j3
+        };
+        if (clearBefore) {
+          state.trailSegs = [];
+        }
+        const cmd = PROGRAM[idx];
+        state.activeTrail = {
+          mode: cmd.mode,
+          cnt: cmd.term === "CNT100",
+          pts: [{ x: state.x, y: state.y, z: state.z }]
+        };
+        state.trailSegs.push(state.activeTrail);
+        sound.beep(cmd.mode === "J" ? 760 : 960, 0.045, 0.06);
+        showMsg(`ステップ${cmd.step}：${cmd.mode === "J" ? "カクジク" : "チョクセン"} → イチ[${cmd.pos}]（${cmd.termLabel}）`);
+        updateUI();
+      }
+
+      function update(dt) {
+        if (state.eStop || !state.isRunning) return;
+        if (state.requireDeadman && !state.deadman) {
+          state.isRunning = false;
+          showMsg("デッドマンスイッチが離されたため停止しました。", "warn");
+          updateUI();
+          return;
+        }
+
+        if (state.dwellTimer > 0) {
+          state.dwellTimer = Math.max(0, state.dwellTimer - dt);
+          if (state.dwellTimer === 0) {
+            advanceAfterStep();
+          }
+          return;
+        }
+
+        const cmd = PROGRAM[state.currentStepIdx];
+        const target = POS_IK[cmd.pos];
+        const isCnt = cmd.term === "CNT100" && state.currentStepIdx < PROGRAM.length - 1;
+        const nextCmd = isCnt ? PROGRAM[state.currentStepIdx + 1] : null;
+        const nextTarget = nextCmd ? POS_IK[nextCmd.pos] : null;
+
+        const dist = Math.max(15, Math.hypot(
+          target.x - state.segFrom.x,
+          target.y - state.segFrom.y,
+          target.z - state.segFrom.z
+        ));
+        const speedMm = 140 * cmd.speedFactor * (state.overridePct / 100);
+        state.segT = Math.min(1, state.segT + (speedMm / dist) * dt);
+
+        if (cmd.mode === "J") {
+          // カクジク（J）：関節角度を線形補間
+          let j1 = state.segFrom.j1 + (target.j1 - state.segFrom.j1) * state.segT;
+          let j2 = state.segFrom.j2 + (target.j2 - state.segFrom.j2) * state.segT;
+          let j3 = state.segFrom.j3 + (target.j3 - state.segFrom.j3) * state.segT;
+
+          // ナメラカ100：終盤(t > 0.72)で次の点へ向けて角を滑らかに丸める
+          if (isCnt && nextTarget && state.segT > 0.72) {
+            const blend = (state.segT - 0.72) / 0.28; // 0 -> 1
+            const w = blend * blend * 0.45;
+            j1 = j1 * (1 - w) + nextTarget.j1 * w;
+            j2 = j2 * (1 - w) + nextTarget.j2 * w;
+            j3 = j3 * (1 - w) + nextTarget.j3 * w;
+          }
+
+          const fk = forwardKinematics(j1, j2, j3);
+          state.j1 = j1; state.j2 = j2; state.j3 = j3;
+          state.x = fk.tcp.x; state.y = fk.tcp.y; state.z = fk.tcp.z;
+        } else {
+          // チョクセン（L）：先端座標を線形補間 → IK追従
+          let tx = state.segFrom.x + (target.x - state.segFrom.x) * state.segT;
+          let ty = state.segFrom.y + (target.y - state.segFrom.y) * state.segT;
+          let tz = state.segFrom.z + (target.z - state.segFrom.z) * state.segT;
+
+          if (isCnt && nextTarget && state.segT > 0.72) {
+            const blend = (state.segT - 0.72) / 0.28;
+            const w = blend * blend * 0.45;
+            tx = tx * (1 - w) + nextTarget.x * w;
+            ty = ty * (1 - w) + nextTarget.y * w;
+            tz = tz * (1 - w) + nextTarget.z * w;
+          }
+
+          const ik = solveIK3D(tx, ty, tz);
+          state.x = ik.x; state.y = ik.y; state.z = ik.z;
+          state.j1 = ik.j1; state.j2 = ik.j2; state.j3 = ik.j3;
+        }
+
+        if (state.activeTrail) {
+          const pts = state.activeTrail.pts;
+          const last = pts[pts.length - 1];
+          if (!last || Math.hypot(state.x - last.x, state.y - last.y, state.z - last.z) > 1.8) {
+            pts.push({ x: state.x, y: state.y, z: state.z });
+          }
+        }
+
+        if (state.segT >= 1) {
+          if (cmd.term === "FINE" && !state.stepOnly) {
+            // イチギメ：一瞬停止してから次へ
+            state.dwellTimer = 0.26;
+          } else {
+            advanceAfterStep();
+          }
+        }
+        updateUI();
+      }
+
+      function advanceAfterStep() {
+        if (state.stepOnly) {
+          state.isRunning = false;
+          state.stepOnly = false;
+          showMsg(`ステップ${PROGRAM[state.currentStepIdx].step} 完了。次の操作を選んでください。`);
+          updateUI();
+          return;
+        }
+        if (state.currentStepIdx < PROGRAM.length - 1) {
+          beginStep(state.currentStepIdx + 1, false);
+        } else {
+          state.isRunning = false;
+          sound.beep(1120, 0.09);
+          showMsg("課題3（全9ステップ）の連続再生が完了しました！");
+          updateUI();
+        }
+      }
+
+      /* =====================================================================
+         7. イベント設定（ボタン・キーボード・視点ドラッグ）
+      ===================================================================== */
+      function setDeadman(on) {
+        if (state.deadman === on) return;
+        state.deadman = on;
+        sound.beep(on ? 660 : 360, 0.04, 0.07);
+        updateUI();
+      }
+
+      deadmanBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        deadmanBtn.setPointerCapture?.(e.pointerId);
+        setDeadman(true);
+      });
+      deadmanBtn.addEventListener("pointerup", () => setDeadman(false));
+      deadmanBtn.addEventListener("pointercancel", () => setDeadman(false));
+
+      safetyModeChk.addEventListener("change", (e) => {
+        state.requireDeadman = e.target.checked;
+        sound.beep(780, 0.04);
+        showMsg(state.requireDeadman
+          ? "デッドマン必須モードON：Spaceキーまたはスイッチ長押し中のみ動作します。"
+          : "デッドマン必須モードOFF：ボタンだけで再生できます。");
+      });
+
+      function triggerEStop() {
+        if (state.eStop) return;
+        state.eStop = true;
+        state.isRunning = false;
+        state.deadman = false;
+        sound.startAlarm();
+        showMsg("非常停止が発動しました！「リセット」で解除してください。", "error");
+        updateUI();
+      }
+
+      document.getElementById("estopBtn").addEventListener("click", triggerEStop);
+      document.getElementById("resetBtn").addEventListener("click", () => {
+        state.eStop = false;
+        sound.stopAlarm();
+        sound.beep(1020, 0.08);
+        showMsg("非常停止を解除しました。");
+        updateUI();
+      });
+
+      document.getElementById("muteBtn").addEventListener("click", (e) => {
+        const next = !sound.muted;
+        sound.setMuted(next);
+        e.currentTarget.textContent = next ? "🔇 音OFF" : "🔊 音ON";
+        e.currentTarget.setAttribute("aria-pressed", String(next));
+      });
+
+      document.getElementById("resetViewBtn").addEventListener("click", () => {
+        state.camYaw = -0.62;
+        state.camPitch = 0.46;
+        sound.beep(780, 0.04);
+      });
+
+      document.getElementById("runBtn").addEventListener("click", () => {
+        if (!canExecute()) return;
+        state.isRunning = true;
+        state.stepOnly = false;
+        if (state.currentStepIdx === PROGRAM.length - 1 && state.segT >= 1) {
+          state.x = startP.x; state.y = startP.y; state.z = startP.z;
+          state.j1 = startP.j1; state.j2 = startP.j2; state.j3 = startP.j3;
+          beginStep(0, true);
+        } else if (state.trailSegs.length === 0) {
+          beginStep(0, true);
+        } else {
+          beginStep(state.currentStepIdx, false);
+        }
+      });
+
+      document.getElementById("stepBtn").addEventListener("click", () => {
+        if (!canExecute()) return;
+        const nextIdx = (state.currentStepIdx === 0 && state.trailSegs.length === 0)
+          ? 0
+          : (state.currentStepIdx + 1) % PROGRAM.length;
+        state.isRunning = true;
+        state.stepOnly = true;
+        beginStep(nextIdx, nextIdx === 0);
+      });
+
+      document.getElementById("pauseBtn").addEventListener("click", () => {
+        state.isRunning = false;
+        sound.beep(520, 0.05);
+        showMsg("一時停止しました。");
+        updateUI();
+      });
+
+      document.getElementById("rewindBtn").addEventListener("click", () => {
+        state.isRunning = false;
+        state.stepOnly = false;
+        state.currentStepIdx = 0;
+        state.segT = 0;
+        state.dwellTimer = 0;
+        state.x = startP.x; state.y = startP.y; state.z = startP.z;
+        state.j1 = startP.j1; state.j2 = startP.j2; state.j3 = startP.j3;
+        state.trailSegs = [];
+        sound.beep(680, 0.06);
+        showMsg("イチ[1]（①）へ戻しました。");
+        updateUI();
+      });
+
+      document.getElementById("clearTrailBtn").addEventListener("click", () => {
+        state.trailSegs = [];
+        sound.beep(560, 0.04);
+        showMsg("軌跡をクリアしました。");
+      });
+
+      document.querySelectorAll(".speed-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.overridePct = Number(b.dataset.speed);
+          sound.beep(700 + state.overridePct * 2, 0.04);
+          updateUI();
+        });
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) setDeadman(true);
+        } else if (e.key === "e" || e.key === "E") {
+          e.preventDefault();
+          triggerEStop();
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Space") setDeadman(false);
+      });
+
+      // 視点ドラッグ回転
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      canvasWrap.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        canvasWrap.setPointerCapture?.(e.pointerId);
+      });
+      canvasWrap.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        state.camYaw += dx * 0.008;
+        state.camPitch = Math.max(0.14, Math.min(1.25, state.camPitch + dy * 0.006));
+      });
+      const stopDrag = () => { dragging = false; };
+      canvasWrap.addEventListener("pointerup", stopDrag);
+      canvasWrap.addEventListener("pointercancel", stopDrag);
+
+      /* =====================================================================
+         8. 疑似3D投影＆Canvas 2D描画
+      ===================================================================== */
+      function resizeCanvas() {
+        const rect = canvasWrap.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resizeCanvas);
+
+      function project3D(x, y, z, w, h) {
+        const cy = Math.cos(state.camYaw);
+        const sy = Math.sin(state.camYaw);
+        const cp = Math.cos(state.camPitch);
+        const sp = Math.sin(state.camPitch);
+        const rx = x * cy - y * sy;
+        const ry = x * sy + y * cy;
+        const screenX = rx;
+        const screenY = -z * cp + ry * sp;
+        const depth = ry * cp + z * sp;
+        const scale = Math.min(w, h) / 460;
+        const persp = 680 / (680 + depth);
+        return {
+          x: w * 0.48 + screenX * scale * persp,
+          y: h * 0.68 + screenY * scale * persp
+        };
+      }
+
+      function drawLine3D(a, b, color, width, w, h, dash = []) {
+        const pa = project3D(a.x, a.y, a.z, w, h);
+        const pb = project3D(b.x, b.y, b.z, w, h);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.setLineDash(dash);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawPoly3D(pts, fill, stroke, w, h) {
+        if (pts.length < 3) return;
+        ctx.save();
+        ctx.beginPath();
+        pts.forEach((pt, i) => {
+          const p = project3D(pt.x, pt.y, pt.z, w, h);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); }
+        ctx.restore();
+      }
+
+      function drawArrow3D(origin, vec, color, label, w, h, width = 2.4) {
+        const end = { x: origin.x + vec.x, y: origin.y + vec.y, z: origin.z + vec.z };
+        const p0 = project3D(origin.x, origin.y, origin.z, w, h);
+        const p1 = project3D(end.x, end.y, end.z, w, h);
+        const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+        const head = 8;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p1.x - head * Math.cos(ang - Math.PI / 6), p1.y - head * Math.sin(ang - Math.PI / 6));
+        ctx.lineTo(p1.x - head * Math.cos(ang + Math.PI / 6), p1.y - head * Math.sin(ang + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+        if (label) {
+          ctx.font = "bold 12px ui-monospace, monospace";
+          ctx.fillText(label, p1.x + Math.cos(ang) * 9 - 4, p1.y + Math.sin(ang) * 9 + 4);
+        }
+        ctx.restore();
+      }
+
+      function drawWorkpiece(w, h) {
+        const x1 = 110, x2 = 190, y1 = -50, y2 = 50, zTop = 55;
+        const b = [
+          { x: x1, y: y1, z: 0 },
+          { x: x2, y: y1, z: 0 },
+          { x: x2, y: y2, z: 0 },
+          { x: x1, y: y2, z: 0 }
+        ];
+        const t = [
+          { x: x1, y: y1, z: zTop },
+          { x: x2, y: y1, z: zTop },
+          { x: x2, y: y2, z: zTop },
+          { x: x1, y: y2, z: zTop }
+        ];
+        // 側面
+        drawPoly3D([b[0], b[1], t[1], t[0]], "rgba(100, 116, 139, 0.38)", "rgba(148, 163, 184, 0.55)", w, h);
+        drawPoly3D([b[1], b[2], t[2], t[1]], "rgba(71, 85, 105, 0.45)", "rgba(148, 163, 184, 0.55)", w, h);
+        drawPoly3D([b[2], b[3], t[3], t[2]], "rgba(100, 116, 139, 0.35)", "rgba(148, 163, 184, 0.55)", w, h);
+        drawPoly3D([b[3], b[0], t[0], t[3]], "rgba(71, 85, 105, 0.4)",  "rgba(148, 163, 184, 0.55)", w, h);
+        // 上面
+        drawPoly3D(t, "rgba(148, 163, 184, 0.25)", "#cbd5e1", w, h);
+      }
+
+      function render() {
+        const w = canvasWrap.clientWidth;
+        const h = canvasWrap.clientHeight;
+        if (w <= 0 || h <= 0) return;
+
+        ctx.fillStyle = "#0e131b";
+        ctx.fillRect(0, 0, w, h);
+
+        // 床グリッド
+        for (let g = -250; g <= 250; g += 50) {
+          const col = g === 0 ? "rgba(148, 163, 184, 0.35)" : "rgba(148, 163, 184, 0.13)";
+          drawLine3D({ x: g, y: -250, z: 0 }, { x: g, y: 250, z: 0 }, col, 1, w, h);
+          drawLine3D({ x: -250, y: g, z: 0 }, { x: 250, y: g, z: 0 }, col, 1, w, h);
+        }
+
+        // 右手の法則の軸
+        drawArrow3D({ x: 0, y: 0, z: 0 }, { x: 85, y: 0, z: 0 }, "#ef4444", "X", w, h);
+        drawArrow3D({ x: 0, y: 0, z: 0 }, { x: 0, y: 85, z: 0 }, "#22c55e", "Y", w, h);
+        drawArrow3D({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 95 }, "#3b82f6", "Z", w, h);
+
+        // ワーク（直方体プレート）
+        drawWorkpiece(w, h);
+
+        // 軌跡描画
+        state.trailSegs.forEach((seg) => {
+          if (seg.pts.length < 2) return;
+          const color = seg.cnt ? "#f472b6" : (seg.mode === "J" ? "#ff8c00" : "#00d0ff");
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = seg.mode === "J" ? 3.2 : 3.0;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          seg.pts.forEach((pt, i) => {
+            const p = project3D(pt.x, pt.y, pt.z, w, h);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // 教示ポイント①〜⑨のラベル（丸数字統一）
+        const labelSpecs = [
+          { pos: 1, text: "①/⑨ イチ[1]", col: "#fde047" },
+          { pos: 2, text: "②/⑧ イチ[2]", col: "#f472b6" },
+          { pos: 3, text: "③/⑦ イチ[3]", col: "#7ee7ff" },
+          { pos: 5, text: "④(⑤) イチ[5]", col: "#7ee7ff" },
+          { pos: 6, text: "⑤(⑥) イチ[6]", col: "#7ee7ff" },
+          { pos: 4, text: "⑥(④) イチ[4]", col: "#7ee7ff" }
+        ];
+        labelSpecs.forEach((ls) => {
+          const p3 = POS_DEF[ls.pos];
+          const pp = project3D(p3.x, p3.y, p3.z, w, h);
+          ctx.fillStyle = ls.col;
+          ctx.beginPath();
+          ctx.arc(pp.x, pp.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
+          ctx.font = "bold 11px ui-monospace, monospace";
+          ctx.fillStyle = ls.col;
+          ctx.fillText(ls.text, pp.x + 7, pp.y - 6);
+        });
+
+        // ロボット本体
+        const fk = forwardKinematics(state.j1, state.j2, state.j3);
+        drawLine3D({ x: 0, y: 0, z: 0 }, fk.shoulder, "#475569", 22, w, h);
+        drawLine3D({ x: 0, y: 0, z: 0 }, fk.shoulder, "#64748b", 15, w, h);
+        drawLine3D(fk.shoulder, fk.elbow, "#1e293b", 16, w, h);
+        drawLine3D(fk.shoulder, fk.elbow, "#f4c41c", 11, w, h);
+        drawLine3D(fk.elbow, fk.tcp, "#1e293b", 13, w, h);
+        drawLine3D(fk.elbow, fk.tcp, "#facc15", 8.5, w, h);
+
+        [fk.shoulder, fk.elbow].forEach((j) => {
+          const p = project3D(j.x, j.y, j.z, w, h);
+          ctx.fillStyle = "#334155";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+
+        // TCP
+        const pTcp = project3D(fk.tcp.x, fk.tcp.y, fk.tcp.z, w, h);
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(pTcp.x, pTcp.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000));
+        state.lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("load", () => {
+        resizeCanvas();
+        updateUI();
+        requestAnimationFrame(loop);
+      });
+    })();
+  </script>
+</body>
+</html>
